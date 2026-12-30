@@ -9,7 +9,7 @@ interface AIAnalysisCardProps {
 }
 
 export const AIAnalysisCard: React.FC<AIAnalysisCardProps> = ({ investment, metrics }) => {
-  const currency = investment.currency || 'USD';
+  const currency = investment.currency || 'MYR';
   const [isOpen, setIsOpen] = useState(false);
   const [userQuestion, setUserQuestion] = useState('');
   const [qnaAnswer, setQnaAnswer] = useState<string | null>(null);

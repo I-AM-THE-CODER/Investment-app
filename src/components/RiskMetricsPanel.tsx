@@ -8,7 +8,7 @@ interface RiskMetricsPanelProps {
 }
 
 export const RiskMetricsPanel: React.FC<RiskMetricsPanelProps> = ({ investment, metrics }) => {
-  const currency = investment.currency || 'USD';
+  const currency = investment.currency || 'MYR';
   const notional = investment.notional;
   const couponDollars = metrics.totalTermIncomeDollar;
   const maxNetLoss = Math.max(0, notional - couponDollars);

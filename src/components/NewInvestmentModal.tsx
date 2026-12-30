@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { X, Plus, Shield, Globe } from 'lucide-react';
-import { EquityLinkedInvestment, ProductStructureType } from '../types';
-import { getCurrencySymbol } from '../utils/formatters';
+import React, { useState, useEffect } from 'react';
+import { X, RefreshCw } from 'lucide-react';
+import { EquityLinkedInvestment, ProductStructureType, CheckValuationResponse } from '../types';
+import { COMMON_CURRENCIES, getCurrencySymbol } from '../utils/formatters';
+import { DEFAULT_CURRENCY } from '../data/initialData';
 
 interface NewInvestmentModalProps {
   isOpen: boolean;
@@ -9,229 +10,368 @@ interface NewInvestmentModalProps {
   onAdd: (newInv: EquityLinkedInvestment) => void;
 }
 
-const COMMON_CURRENCIES = [
-  { code: 'USD', label: 'USD ($) - US Dollar' },
-  { code: 'EUR', label: 'EUR (€) - Euro' },
-  { code: 'GBP', label: 'GBP (£) - British Pound' },
-  { code: 'AUD', label: 'AUD (A$) - Australian Dollar' },
-  { code: 'CAD', label: 'CAD (C$) - Canadian Dollar' },
-  { code: 'CHF', label: 'CHF - Swiss Franc' },
-  { code: 'JPY', label: 'JPY (¥) - Japanese Yen' },
-  { code: 'SGD', label: 'SGD (S$) - Singapore Dollar' },
-  { code: 'HKD', label: 'HKD (HK$) - Hong Kong Dollar' },
-  { code: 'NZD', label: 'NZD (NZ$) - New Zealand Dollar' },
-];
-
 export const NewInvestmentModal: React.FC<NewInvestmentModalProps> = ({
   isOpen,
   onClose,
   onAdd,
 }) => {
-  const [name, setName] = useState('My Equity-Linked Fixed Term Note');
-  const [issuer, setIssuer] = useState('Investment Bank');
+  const [name, setName] = useState('');
+  const [issuer, setIssuer] = useState('');
   const [structureType, setStructureType] = useState<ProductStructureType>('autocall_barrier');
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState(DEFAULT_CURRENCY);
   const [customCurrency, setCustomCurrency] = useState('');
-  const [notional, setNotional] = useState<number>(25000);
-  const [underlyingTicker, setUnderlyingTicker] = useState('NVDA');
-  const [underlyingName, setUnderlyingName] = useState('NVIDIA Corporation');
-  const [strikePrice, setStrikePrice] = useState<number>(115.00);
-  const [currentPrice, setCurrentPrice] = useState<number>(118.50);
-  const [couponRate, setCouponRate] = useState<number>(9.00);
+  const [notional, setNotional] = useState('');
+  const [underlyingTicker, setUnderlyingTicker] = useState('');
+  const [underlyingName, setUnderlyingName] = useState('');
+  const [strikePrice, setStrikePrice] = useState('');
+  const [currentPrice, setCurrentPrice] = useState('');
+  const [couponRate, setCouponRate] = useState('');
   const [couponFrequency, setCouponFrequency] = useState<'Monthly' | 'Quarterly' | 'Semi-Annual' | 'Annual' | 'At Maturity'>('Quarterly');
-  const [tenorYears, setTenorYears] = useState<number>(2.0);
-  const [barrierPercent, setBarrierPercent] = useState<number>(70);
-  const [autocallPercent, setAutocallPercent] = useState<number>(100);
-  const [websiteUrl, setWebsiteUrl] = useState('https://finance.yahoo.com/quote/NVDA');
+  const [tenorYears, setTenorYears] = useState('2');
+  const [barrierPercent, setBarrierPercent] = useState('70');
+  const [autocallPercent, setAutocallPercent] = useState('100');
+  const [websiteUrl, setWebsiteUrl] = useState('');
   const [autoCheckDaily, setAutoCheckDaily] = useState(true);
+  const [isLookingUp, setIsLookingUp] = useState(false);
+  const [lookupStatus, setLookupStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setName('');
+      setIssuer('');
+      setStructureType('autocall_barrier');
+      setCurrency(DEFAULT_CURRENCY);
+      setCustomCurrency('');
+      setNotional('');
+      setUnderlyingTicker('');
+      setUnderlyingName('');
+      setStrikePrice('');
+      setCurrentPrice('');
+      setCouponRate('');
+      setCouponFrequency('Quarterly');
+      setTenorYears('2');
+      setBarrierPercent('70');
+      setAutocallPercent('100');
+      setWebsiteUrl('');
+      setAutoCheckDaily(true);
+      setLookupStatus(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const effectiveCurrency = currency === 'CUSTOM' ? (customCurrency || 'USD') : currency;
+  const effectiveCurrency = (currency === 'CUSTOM' ? (customCurrency || DEFAULT_CURRENCY) : currency).toUpperCase();
   const currSym = getCurrencySymbol(effectiveCurrency);
+  const strikeNum = parseFloat(strikePrice) || 0;
+  const barrierNum = parseFloat(barrierPercent) || 0;
+  const autocallNum = parseFloat(autocallPercent) || 100;
+
+  const handleLookupPrice = async () => {
+    const queryTicker = underlyingTicker.trim();
+    const queryName = underlyingName.trim();
+    const queryUrl = websiteUrl.trim();
+    if (!queryTicker && !queryName && !queryUrl) {
+      setLookupStatus({ type: 'err', text: 'Enter a ticker (e.g. 1155.KL or MAYBANK) first.' });
+      return;
+    }
+
+    setIsLookingUp(true);
+    setLookupStatus(null);
+    try {
+      const resp = await fetch('/api/check-valuation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ticker: queryTicker || undefined,
+          name: queryName || undefined,
+          url: queryUrl || undefined,
+          currency: effectiveCurrency,
+        }),
+      });
+      const ct = resp.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        throw new Error('Live lookup requires the backend server (enter price manually on static hosting).');
+      }
+      const data: CheckValuationResponse = await resp.json();
+      if (!resp.ok || !data.price) {
+        throw new Error(data.error || 'Could not find a live price for that stock.');
+      }
+
+      setCurrentPrice(String(data.price));
+      if (data.resolvedTicker) setUnderlyingTicker(data.resolvedTicker);
+      if (!underlyingName.trim() && data.name) setUnderlyingName(data.name);
+      if (data.currency && COMMON_CURRENCIES.some((c) => c.code === data.currency)) {
+        setCurrency(data.currency);
+      }
+      setLookupStatus({
+        type: 'ok',
+        text: `Found ${data.resolvedTicker || queryTicker}: ${getCurrencySymbol(data.currency || effectiveCurrency)}${data.price.toFixed(2)}`,
+      });
+    } catch (err: any) {
+      setLookupStatus({ type: 'err', text: err?.message || 'Failed to look up stock price.' });
+    } finally {
+      setIsLookingUp(false);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    const parsedNotional = parseFloat(notional);
+    const parsedStrike = parseFloat(strikePrice);
+    const parsedCurrent = parseFloat(currentPrice);
+    const parsedCoupon = parseFloat(couponRate) || 0;
+    const parsedTenor = parseFloat(tenorYears) || 1;
+    const parsedBarrier = parseFloat(barrierPercent) || 70;
+    const parsedAutocall = parseFloat(autocallPercent) || 100;
+
+    if (!parsedNotional || parsedNotional <= 0 || !parsedStrike || parsedStrike <= 0) {
+      return;
+    }
+
     const today = new Date();
     const issueDateStr = today.toISOString().split('T')[0];
     const matDate = new Date(today);
-    matDate.setFullYear(today.getFullYear() + Math.round(tenorYears));
+    const months = Math.max(1, Math.round(parsedTenor * 12));
+    matDate.setMonth(today.getMonth() + months);
     const maturityDateStr = matDate.toISOString().split('T')[0];
+
+    const tickerUpper = underlyingTicker.trim().toUpperCase();
+    const spotValue = !isNaN(parsedCurrent) && parsedCurrent > 0 ? parsedCurrent : parsedStrike;
 
     const newInvestment: EquityLinkedInvestment = {
       id: 'inv-' + Date.now(),
-      name,
-      issuer,
+      name: name.trim(),
+      issuer: issuer.trim() || 'Issuer',
       structureType,
-      currency: effectiveCurrency.toUpperCase(),
-      notional,
+      currency: effectiveCurrency,
+      notional: parsedNotional,
       issueDate: issueDateStr,
       maturityDate: maturityDateStr,
-      tenorYears,
-      underlyingTicker: underlyingTicker.toUpperCase(),
-      underlyingName,
-      strikePrice,
-      currentUnderlyingPrice: currentPrice,
-      couponRatePercent: couponRate,
+      tenorYears: parsedTenor,
+      underlyingTicker: tickerUpper,
+      underlyingName: underlyingName.trim() || tickerUpper,
+      strikePrice: parsedStrike,
+      currentUnderlyingPrice: spotValue,
+      couponRatePercent: parsedCoupon,
       couponFrequency,
       isCouponGuaranteed: true,
-      barrierLevelPercent: barrierPercent,
-      autocallLevelPercent: autocallPercent,
+      barrierLevelPercent: parsedBarrier,
+      autocallLevelPercent: parsedAutocall,
       discountRatePercent: 4.5,
       websiteUrl: websiteUrl.trim() || undefined,
       autoCheckDaily,
-      notes: `Custom Equity-Linked Fixed Term Investment on ${underlyingTicker}.`,
     };
 
     onAdd(newInvestment);
     onClose();
   };
 
+  const inputClass =
+    'w-full rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white';
+  const labelClass = 'text-xs font-medium text-slate-600 dark:text-slate-300 block mb-1';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-xl rounded-xl border border-slate-800 bg-slate-900 p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="rounded-lg bg-emerald-950 border border-emerald-800 p-1.5 text-emerald-400">
-              <Plus className="h-4 w-4" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white">Add Equity-Linked Fixed Term Investment</h3>
-              <p className="text-xs text-slate-400">Enter the terms of your investment</p>
-            </div>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white p-6 shadow-xl max-h-[90vh] overflow-y-auto dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+              Add Investment Note
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Enter your actual contract terms below
+            </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white">
-            <X className="h-5 w-5" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div>
-            <label className="text-slate-400 block mb-1">Investment Name</label>
+            <label className={labelClass}>Investment Name</label>
             <input
               type="text"
               required
+              placeholder="e.g. 2-Year Equity-Linked Note"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+              className={inputClass}
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-slate-400 block mb-1">Currency</label>
+              <label className={labelClass}>Currency</label>
               <select
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                className={inputClass}
               >
                 {COMMON_CURRENCIES.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.label}
                   </option>
                 ))}
-                <option value="CUSTOM">Custom Currency</option>
+                <option value="CUSTOM">Other Currency</option>
               </select>
               {currency === 'CUSTOM' && (
                 <input
                   type="text"
-                  placeholder="e.g. SEK, CHF"
+                  placeholder="e.g. THB"
                   value={customCurrency}
                   onChange={(e) => setCustomCurrency(e.target.value.toUpperCase())}
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white uppercase font-bold"
+                  className={`${inputClass} mt-1.5 uppercase font-mono`}
                 />
               )}
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Issuer / Bank</label>
+              <label className={labelClass}>Issuer / Bank</label>
               <input
                 type="text"
                 required
+                placeholder="Bank or issuer name"
                 value={issuer}
                 onChange={(e) => setIssuer(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                className={inputClass}
               />
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Notional Invested ({currSym})</label>
+              <label className={labelClass}>Principal ({currSym.trim()})</label>
               <input
                 type="number"
-                step="100"
+                min="1"
+                step="any"
                 required
+                placeholder="e.g. 50000"
                 value={notional}
-                onChange={(e) => setNotional(parseFloat(e.target.value) || 0)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setNotional(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="text-slate-400 block mb-1">Underlying Ticker</label>
-              <input
-                type="text"
-                required
-                value={underlyingTicker}
-                onChange={(e) => setUnderlyingTicker(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-bold uppercase"
-              />
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className={labelClass}>Stock Ticker</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. 1155.KL or MAYBANK"
+                  value={underlyingTicker}
+                  onChange={(e) => setUnderlyingTicker(e.target.value.toUpperCase())}
+                  className={`${inputClass} font-mono uppercase`}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className={labelClass}>Company / Underlying Name</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Malayan Banking Berhad"
+                    value={underlyingName}
+                    onChange={(e) => setUnderlyingName(e.target.value)}
+                    className={`${inputClass} flex-1`}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleLookupPrice}
+                    disabled={isLookingUp}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${isLookingUp ? 'animate-spin' : ''}`} />
+                    {isLookingUp ? 'Checking...' : 'Check Price'}
+                  </button>
+                </div>
+              </div>
             </div>
-            <div className="col-span-2">
-              <label className="text-slate-400 block mb-1">Underlying Asset Name</label>
-              <input
-                type="text"
-                required
-                value={underlyingName}
-                onChange={(e) => setUnderlyingName(e.target.value)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
-              />
-            </div>
+            {lookupStatus && (
+              <p
+                className={`text-[11px] ${
+                  lookupStatus.type === 'ok'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {lookupStatus.type === 'ok' ? '✓ ' : '✕ '}
+                {lookupStatus.text}
+              </p>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-slate-400 block mb-1">Initial Strike Price ({currSym})</label>
+              <label className={labelClass}>Structure Type</label>
+              <select
+                value={structureType}
+                onChange={(e) => setStructureType(e.target.value as ProductStructureType)}
+                className={inputClass}
+              >
+                <option value="autocall_barrier">Autocallable Yield Note</option>
+                <option value="reverse_convertible">Barrier Reverse Convertible</option>
+                <option value="capital_protected">Capital-Protected Note</option>
+                <option value="digital_barrier">Digital Coupon Term Note</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Strike Price ({currSym.trim()})</label>
               <input
                 type="number"
-                step="0.1"
+                min="0.0001"
+                step="any"
                 required
+                placeholder="0.00"
                 value={strikePrice}
-                onChange={(e) => setStrikePrice(parseFloat(e.target.value) || 0)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setStrikePrice(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Current Spot Price ({currSym})</label>
+              <label className={labelClass}>Current Spot ({currSym.trim()})</label>
               <input
                 type="number"
-                step="0.1"
-                required
+                min="0"
+                step="any"
+                placeholder="Optional"
                 value={currentPrice}
-                onChange={(e) => setCurrentPrice(parseFloat(e.target.value) || 0)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setCurrentPrice(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="text-slate-400 block mb-1">Coupon Rate (% p.a.)</label>
+              <label className={labelClass}>Coupon (% p.a.)</label>
               <input
                 type="number"
-                step="0.1"
+                min="0"
+                step="any"
                 required
+                placeholder="e.g. 8.0"
                 value={couponRate}
-                onChange={(e) => setCouponRate(parseFloat(e.target.value) || 0)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setCouponRate(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Payment Frequency</label>
+              <label className={labelClass}>Payout Frequency</label>
               <select
                 value={couponFrequency}
-                onChange={(e) => setCouponFrequency(e.target.value as any)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white"
+                onChange={(e) => setCouponFrequency(e.target.value as EquityLinkedInvestment['couponFrequency'])}
+                className={inputClass}
               >
                 <option value="Quarterly">Quarterly</option>
                 <option value="Monthly">Monthly</option>
@@ -241,86 +381,87 @@ export const NewInvestmentModal: React.FC<NewInvestmentModalProps> = ({
               </select>
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Fixed Term (Years)</label>
+              <label className={labelClass}>Term (Years)</label>
               <input
                 type="number"
-                step="0.5"
+                min="0.1"
+                step="any"
                 required
                 value={tenorYears}
-                onChange={(e) => setTenorYears(parseFloat(e.target.value) || 1)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setTenorYears(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="text-slate-400 block mb-1">Downside Barrier (% of Strike)</label>
+              <label className={labelClass}>Downside Barrier (% of Strike)</label>
               <input
                 type="number"
-                step="1"
+                min="0"
+                max="100"
+                step="any"
                 required
                 value={barrierPercent}
-                onChange={(e) => setBarrierPercent(parseFloat(e.target.value) || 70)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setBarrierPercent(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
-              <span className="text-[10px] text-slate-500 block mt-0.5 font-mono">
-                Barrier price: {currSym}{(strikePrice * (barrierPercent / 100)).toFixed(2)}
-              </span>
+              {strikeNum > 0 && (
+                <span className="text-[11px] text-slate-400 block mt-1 font-mono">
+                  Barrier price: {currSym}{(strikeNum * (barrierNum / 100)).toFixed(2)}
+                </span>
+              )}
             </div>
             <div>
-              <label className="text-slate-400 block mb-1">Autocall Level (% of Strike)</label>
+              <label className={labelClass}>Autocall Level (% of Strike)</label>
               <input
                 type="number"
-                step="1"
+                min="0"
+                step="any"
                 value={autocallPercent}
-                onChange={(e) => setAutocallPercent(parseFloat(e.target.value) || 100)}
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono"
+                onChange={(e) => setAutocallPercent(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
-              <span className="text-[10px] text-slate-500 block mt-0.5 font-mono">
-                Call price: {currSym}{(strikePrice * (autocallPercent / 100)).toFixed(2)}
-              </span>
+              {strikeNum > 0 && (
+                <span className="text-[11px] text-slate-400 block mt-1 font-mono">
+                  Call price: {currSym}{(strikeNum * (autocallNum / 100)).toFixed(2)}
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Website URL Section */}
-          <div className="rounded-lg border border-sky-900/40 bg-sky-950/20 p-3">
-            <span className="font-bold text-sky-300 block mb-1 text-[11px] flex items-center gap-1.5">
-              <Globe className="h-3.5 w-3.5 text-sky-400" />
-              Website URL for Daily Worth Checks
-            </span>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-800/30">
+            <label className={labelClass}>Valuation Website URL (Optional)</label>
             <input
               type="url"
-              placeholder="https://finance.yahoo.com/quote/NVDA or issuer valuation portal"
+              placeholder="Leave blank to fetch live quote directly by ticker"
               value={websiteUrl}
               onChange={(e) => setWebsiteUrl(e.target.value)}
-              className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-white font-mono text-xs focus:border-sky-500 focus:outline-hidden"
+              className={`${inputClass} bg-white dark:bg-slate-900 font-mono`}
             />
-            <div className="mt-2 flex items-center gap-2">
+            <label className="mt-2 flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer select-none">
               <input
                 type="checkbox"
-                id="newAutoDaily"
                 checked={autoCheckDaily}
                 onChange={(e) => setAutoCheckDaily(e.target.checked)}
-                className="rounded border-slate-700 bg-slate-950 text-sky-500"
+                className="rounded border-slate-300 accent-slate-900 dark:accent-slate-100"
               />
-              <label htmlFor="newAutoDaily" className="text-slate-300 text-[11px] select-none cursor-pointer">
-                Check valuation automatically once every day
-              </label>
-            </div>
+              Auto-check price once daily when opening the app
+            </label>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-slate-800 pt-4">
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              className="rounded px-4 py-2 text-slate-400 hover:text-white"
+              className="rounded-md border border-slate-200 bg-white px-4 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded bg-emerald-600 hover:bg-emerald-500 px-5 py-2 font-bold text-white shadow-xs"
+              className="rounded-md bg-slate-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white"
             >
               Save Investment
             </button>

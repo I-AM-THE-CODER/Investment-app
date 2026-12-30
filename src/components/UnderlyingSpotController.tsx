@@ -16,7 +16,7 @@ export const UnderlyingSpotController: React.FC<UnderlyingSpotControllerProps> =
   onUpdateSpotPrice,
   onResetToStrike,
 }) => {
-  const currency = investment.currency || 'USD';
+  const currency = investment.currency || 'MYR';
   const currSym = getCurrencySymbol(currency);
   const strike = investment.strikePrice || 100;
   const currentPrice = investment.currentUnderlyingPrice || strike;
@@ -82,8 +82,8 @@ export const UnderlyingSpotController: React.FC<UnderlyingSpotControllerProps> =
             Spot Price ({currency})
           </label>
           <div className="relative">
-            <span className="absolute left-2.5 top-2 text-xs text-slate-400 font-mono">
-              {currSym}
+            <span className="absolute left-2.5 top-1.5 text-xs text-slate-400 font-mono select-none">
+              {currSym.trim()}
             </span>
             <input
               type="number"
@@ -93,7 +93,7 @@ export const UnderlyingSpotController: React.FC<UnderlyingSpotControllerProps> =
                 const val = parseFloat(e.target.value);
                 if (!isNaN(val) && val >= 0) onUpdateSpotPrice(val);
               }}
-              className="w-full rounded-md border border-slate-200 bg-slate-50 pl-7 pr-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:border-slate-400 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="w-full rounded-md border border-slate-200 bg-slate-50 pl-10 pr-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 focus:border-slate-400 focus:outline-hidden dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
           </div>
         </div>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { EquityLinkedInvestment, InvestmentMetrics } from '../types';
-import { formatCurrency, getCurrencySymbol } from '../utils/formatters';
+import { formatCurrency } from '../utils/formatters';
 
 interface InvestmentHeaderProps {
   investment: EquityLinkedInvestment;
@@ -13,8 +13,7 @@ export const InvestmentHeader: React.FC<InvestmentHeaderProps> = ({
   investment,
   metrics,
 }) => {
-  const currency = investment.currency || 'USD';
-  const currSym = getCurrencySymbol(currency);
+  const currency = investment.currency || 'MYR';
 
   const getStructureLabel = (type: string) => {
     switch (type) {

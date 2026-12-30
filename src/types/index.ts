@@ -61,6 +61,8 @@ export interface CheckValuationResponse {
   notes: string;
   sourceUrl: string;
   checkedAt: string;
+  resolvedTicker?: string;
+  name?: string;
   error?: string;
 }
 
