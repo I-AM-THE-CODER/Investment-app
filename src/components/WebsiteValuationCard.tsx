@@ -69,6 +69,13 @@ export const WebsiteValuationCard: React.FC<WebsiteValuationCardProps> = ({
         }),
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Live website price checks require the backend server. On static hosting like GitHub Pages, enter spot prices manually.'
+        );
+      }
+
       const data: CheckValuationResponse = await response.json();
 
       if (!response.ok) {
